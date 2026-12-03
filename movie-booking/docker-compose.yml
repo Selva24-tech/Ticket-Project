@@ -1,0 +1,12 @@
+services:
+  web:
+    build: .
+    ports:
+      - "5000:5000"
+    volumes:
+      - booking_data:/data
+    environment:
+      - DB_PATH=/data/bookings.db
+
+volumes:
+  booking_data:
