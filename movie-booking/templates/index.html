@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Movie Ticket Booking</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 680px; margin: 2rem auto; padding: 0 1rem; background: #111; color: #f4f4f5; }
+    .screen { background: #27272a; text-align: center; padding: 0.5rem; margin: 1.5rem 0; border-radius: 4px; letter-spacing: 0.15em; font-size: 0.85rem; }
+    .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.5rem; margin-bottom: 1.5rem; }
+    button.seat { padding: 0.75rem; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; background: #3f3f46; color: #fff; }
+    button.seat.selected { background: #16a34a; }
+    button.seat.booked { background: #7f1d1d; color: #fca5a5; cursor: not-allowed; }
+    .controls { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem; }
+    input, select, button.submit { padding: 0.6rem 0.9rem; border-radius: 6px; border: 1px solid #3f3f46; background: #18181b; color: #fff; }
+    button.submit { background: #2563eb; border: none; cursor: pointer; font-weight: 600; }
+    #status { margin-top: 1rem; min-height: 1.5rem; }
+  </style>
+</head>
+<body>
+  <h1>Movie Ticket Booking</h1>
+
+  <div class="controls">
+    <select id="showSelect"></select>
+    <input id="customerName" type="text" placeholder="Your full name" />
+    <button class="submit" id="bookBtn">Book Selected (<span id="totalPrice">₹0</span>)</button>
+  </div>
+
+  <div class="screen">SCREEN THIS WAY</div>
+  <div class="grid" id="seatGrid"></div>
+  <div id="status"></div>
+
+  <script>
+    const TICKET_PRICE = {{ ticket_price }};
+    let selectedSeats = new Set();
+    let currentShowId = null;
+
+    const showSelect = document.getElementById("showSelect");
+    const seatGrid = document.getElementById("seatGrid");
+    const totalPriceEl = document.getElementById("totalPrice");
+    const statusEl = document.getElementById("status");
+
+    function updateTotal() {
+      totalPriceEl.textContent = `₹${selectedSeats.size * TICKET_PRICE}`;
+    }
+
+    async function loadShows() {
+      const res = await fetch("/api/shows");
+      const shows = await res.json();
+      showSelect.innerHTML = shows
+        .map(s => `<option value="${s.id}">${s.movie_title} — ${s.showtime}</option>`)
+        .join("");
+      if (shows.length > 0) {
+        currentShowId = shows[0].id;
+        await loadSeats(currentShowId);
+      }
+    }
+
+    async function loadSeats(showId) {
+      selectedSeats.clear();
+      updateTotal();
+      const res = await fetch(`/api/shows/${showId}/seats`);
+      const data = await res.json();
+      seatGrid.innerHTML = "";
+
+      data.seats.forEach(seat => {
+        const btn = document.createElement("button");
+        btn.textContent = seat.seat_code;
+        btn.className = "seat" + (seat.booked ? " booked" : "");
+        btn.disabled = seat.booked;
+        btn.onclick = () => {
+          if (selectedSeats.has(seat.seat_code)) {
+            selectedSeats.delete(seat.seat_code);
+            btn.classList.remove("selected");
+          } else {
+            selectedSeats.add(seat.seat_code);
+            btn.classList.add("selected");
+          }
+          updateTotal();
+        };
+        seatGrid.appendChild(btn);
+      });
+    }
+
+    showSelect.addEventListener("change", async (e) => {
+      currentShowId = Number(e.target.value);
+      await loadSeats(currentShowId);
+    });
+
+    document.getElementById("bookBtn").addEventListener("click", async () => {
+      const customerName = document.getElementById("customerName").value.trim();
+      const seats = Array.from(selectedSeats);
+      if (!customerName || seats.length === 0) {
+        statusEl.textContent = "Enter your name and pick at least one seat.";
+        return;
+      }
+
+      const res = await fetch("/api/book", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ show_id: currentShowId, customer_name: customerName, seats })
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        statusEl.textContent = result.error || "Booking failed.";
+        return;
+      }
+      statusEl.textContent = `Confirmed ${result.seats.join(", ")} — Total: ₹${result.total_amount}`;
+      await loadSeats(currentShowId);
+    });
+
+    loadShows();
+  </script>
+</body>
+</html>
